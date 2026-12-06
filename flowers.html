@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thread &amp; Ink Sunflower &amp; Daisy Bouquet</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Georgia,serif}
+  canvas{display:block;width:100%;height:100%;touch-action:none}
+  #ui{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:10px;z-index:2}
+  button{background:rgba(30,18,6,.65);color:#f6c14a;border:1px solid rgba(246,193,74,.4);padding:8px 18px;
+    border-radius:20px;font:14px Georgia,serif;letter-spacing:.08em;cursor:pointer;transition:.25s}
+  button:hover{background:rgba(90,52,18,.85);color:#ffe7a8}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui"><button id="rp">↻ Replay</button><button id="pp">❚❚ Pause</button></div>
+<script>
+(() => {
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let W, H, DPR, S;
+const resize = () => { DPR = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR; S = Math.min(W, H) / 1000; };
+addEventListener('resize', resize); resize();
+
+/* ---------- helpers ---------- */
+let seed = 7;
+const R = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const rr = (a, b) => a + (b - a) * R();
+const cl = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
+const sm = x => { x = cl(x); return x * x * (3 - 2 * x); };
+const seg = (t, a, b) => sm((t - a) / (b - a));
+const Q = (a, b, c, u) => (1 - u) * (1 - u) * a + 2 * u * (1 - u) * b + u * u * c;
+const mk = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); return c; };
+
+/* ---------- the "thread" fuzz: hundreds of hair-thin strokes shooting outward from an outline ---------- */
+function fuzz(g, pts, o){
+  const n = pts.length; g.lineCap = 'round';
+  for (let i = 0; i < n; i++){
+    const a = pts[(i + n - 1) % n], b = pts[(i + 1) % n], p = pts[i];
+    let tx = b[0] - a[0], ty = b[1] - a[1]; const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
+    const nx = ty, ny = -tx;                       // outward normal (outline runs clockwise)
+    for (let j = 0; j < o.k; j++){
+      const ang = Math.atan2(ny, nx) + rr(-.75, .75), len = rr(o.min, o.max), s = rr(-.5, .5) * o.step;
+      const x0 = p[0] + tx * s - nx * 1.5, y0 = p[1] + ty * s - ny * 1.5;
+      g.strokeStyle = o.cols[(R() * o.cols.length) | 0]; g.lineWidth = rr(.5, 1.1);
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + Math.cos(ang) * len, y0 + Math.sin(ang) * len); g.stroke();
+    }
+  }
+}
+const traceP = (g, pts) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); };
+// soft, blurry white glow hugging an outline (the misty edge of the reference)
+function halo(g, pts){ g.save(); g.shadowColor = 'rgba(255,250,235,.95)'; g.lineJoin = 'round';
+  for (const [bl, lw, al] of [[18, 4, .3], [8, 2.2, .45], [3, 1.2, .6]]){ g.shadowBlur = bl; g.strokeStyle = `rgba(255,248,225,${al})`; g.lineWidth = lw; traceP(g, pts); g.stroke(); }
+  g.restore(); }
+
+/* ---------- procedural sprites ---------- */
+// Petal: lanceolate outline, painterly strokes, dark speckles near the base, veins, white hairy edge
+function makePetal(){
+  const w = 200, h = 456, pad = 16, L = 408, Wm = 72, ph = R() * 6, cv_ = rr(-.1, .1) * L * .3;
+  const left = [], right = [], N = 110;
+  for (let i = 0; i <= N; i++){ const t = i / N, sx = cv_ * Math.sin(t * Math.PI),
+    hw = Wm * Math.pow(Math.sin(Math.PI * Math.pow(t, .8)), .85) * (1 - .1 * t) * (1 + .06 * Math.sin(t * 14 + ph));
+    left.push([w / 2 + sx - hw, h - pad - t * L]); right.push([w / 2 + sx + hw, h - pad - t * L]); }
+  const pts = left.concat(right.reverse());
+  return mk(w, h, g => {
+    const gr = g.createLinearGradient(0, h - pad, 0, pad);
+    gr.addColorStop(0, '#9c2a08'); gr.addColorStop(.25, '#e2680c'); gr.addColorStop(.6, '#fbab14'); gr.addColorStop(1, '#ffe35c');
+    traceP(g, pts); g.fillStyle = gr; g.fill(); g.save(); traceP(g, pts); g.clip(); g.lineCap = 'round';
+    const pal = ['rgba(255,225,90,', 'rgba(255,160,20,', 'rgba(225,90,10,', 'rgba(255,245,170,'];
+    for (let i = 0; i < 900; i++){ const t = Math.pow(R(), 1.2), y = h - pad - t * L, x = w / 2 + rr(-1, 1) * Wm * .9, len = rr(14, 46);
+      g.strokeStyle = pal[(R() * 4) | 0] + rr(.15, .45) + ')'; g.lineWidth = rr(.7, 1.8);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (w / 2 - x) * .1, y - len); g.stroke(); }
+    for (let i = 0; i < 260; i++){ const t = Math.pow(R(), 2.1) * .8, y = h - pad - t * L, x = w / 2 + rr(-1, 1) * Wm * .6;
+      g.fillStyle = `rgba(${90 + R() * 50 | 0},12,0,${rr(.35, .85)})`; g.beginPath(); g.arc(x, y, rr(.6, 2.2), 0, 7); g.fill(); }
+    g.strokeStyle = 'rgba(120,35,0,.35)'; g.lineWidth = 1;
+    for (let k = -3; k <= 3; k++){ g.beginPath(); g.moveTo(w / 2, h - pad); g.quadraticCurveTo(w / 2 + k * 22, h / 2, w / 2 + k * 7, pad + 10); g.stroke(); }
+    const sh = g.createLinearGradient(0, h - pad, 0, h - pad - 130); sh.addColorStop(0, 'rgba(40,5,0,.65)'); sh.addColorStop(1, 'rgba(40,5,0,0)');
+    g.fillStyle = sh; g.fillRect(0, 0, w, h); g.restore();
+    halo(g, pts);
+    fuzz(g, pts, { k: 8, min: 5, max: 24, step: 2, cols: ['rgba(255,253,240,.85)', 'rgba(255,244,190,.7)', 'rgba(255,255,255,.65)', 'rgba(255,255,255,.4)'] });
+  });
+}
+// Leaf: serrated outline, painterly greens, veins, pale fuzzy edge
+function makeLeaf(){
+  const w = 220, h = 380, pad = 18, L = h - 2 * pad, N = 80, left = [], right = [];
+  for (let i = 0; i <= N; i++){ const t = i / N, hw = 78 * Math.pow(Math.sin(Math.PI * Math.pow(t, .7)), .9) * (1 + .05 * Math.sin(t * 46));
+    left.push([w / 2 - hw, h - pad - t * L]); right.push([w / 2 + hw, h - pad - t * L]); }
+  const pts = left.concat(right.reverse());
+  return mk(w, h, g => {
+    const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, '#1d3a0c'); gr.addColorStop(.5, '#5f8f26'); gr.addColorStop(1, '#2a4a12');
+    traceP(g, pts); g.fillStyle = gr; g.fill(); g.save(); traceP(g, pts); g.clip(); g.lineCap = 'round';
+    const pal = ['rgba(160,200,70,', 'rgba(40,80,15,', 'rgba(210,220,120,'];
+    for (let i = 0; i < 700; i++){ const x = rr(20, 200), y = rr(20, 360), len = rr(10, 34);
+      g.strokeStyle = pal[i % 3] + rr(.15, .4) + ')'; g.lineWidth = rr(.7, 1.6);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (x < 110 ? 1 : -1) * len * .3, y - len); g.stroke(); }
+    g.strokeStyle = 'rgba(225,235,150,.6)'; g.lineWidth = 2; g.beginPath(); g.moveTo(w / 2, h - pad); g.lineTo(w / 2, pad + 10); g.stroke();
+    g.lineWidth = 1; g.strokeStyle = 'rgba(200,225,130,.35)'; g.beginPath();
+    for (let i = 1; i < 9; i++){ const y = h - pad - i * L / 9.5, s = 62 * Math.pow(Math.sin(Math.PI * i / 9.5), .8);
+      g.moveTo(w / 2, y); g.lineTo(w / 2 - s, y - 42); g.moveTo(w / 2, y); g.lineTo(w / 2 + s, y - 42); }
+    g.stroke(); g.restore();
+    halo(g, pts);
+    fuzz(g, pts, { k: 6, min: 4, max: 18, step: 2, cols: ['rgba(240,248,215,.8)', 'rgba(210,230,150,.65)', 'rgba(255,255,255,.6)'] });
+  });
+}
+// Seed head: phyllotaxis florets, speckled orange/yellow dots, thread-like stamens, hairy rim
+function makeDisc(){
+  return mk(360, 360, g => {
+    const c = 180, Rd = 150;
+    const gr = g.createRadialGradient(c, c, 0, c, c, Rd);
+    gr.addColorStop(0, '#6b5a1e'); gr.addColorStop(.25, '#4a3510'); gr.addColorStop(.62, '#2e1007'); gr.addColorStop(.9, '#4d1b06'); gr.addColorStop(1, '#7a3410');
+    g.fillStyle = gr; g.beginPath(); g.arc(c, c, Rd, 0, 7); g.fill();
+    g.save(); g.beginPath(); g.arc(c, c, Rd, 0, 7); g.clip(); g.lineCap = 'round';
+    const N = 1200;
+    for (let i = 1; i < N; i++){
+      const e = Math.sqrt(i / N), rad = e * (Rd - 3), a = i * 2.39996, x = c + Math.cos(a) * rad, y = c + Math.sin(a) * rad, s = 1.4 + e * 3.2;
+      g.fillStyle = 'rgba(8,2,0,.7)'; g.beginPath(); g.arc(x, y, s, 0, 7); g.fill();
+      g.fillStyle = e < .4 ? `rgba(200,180,80,${.3 + e * .5})` : `rgba(${220 + R() * 35 | 0},${90 + R() * 70 | 0},20,${.3 + e * .45})`;
+      g.beginPath(); g.arc(x - s * .3, y - s * .3, s * .55, 0, 7); g.fill();
+      if (e > .5 && R() < .55){ const l = rr(5, 13) * (.5 + e), aa = a + rr(-.5, .5), ex = x + Math.cos(aa) * l, ey = y + Math.sin(aa) * l;
+        g.strokeStyle = R() < .5 ? 'rgba(255,205,50,.75)' : 'rgba(240,130,25,.75)'; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(x, y); g.lineTo(ex, ey); g.stroke(); g.fillStyle = 'rgba(235,125,20,.9)'; g.beginPath(); g.arc(ex, ey, 1.5, 0, 7); g.fill(); }
+    }
+    g.restore();
+    for (let i = 0; i < 90; i++){ const a = R() * 6.283, r1 = Rd - 12, l = rr(14, 32), x = c + Math.cos(a) * r1, y = c + Math.sin(a) * r1,
+      x2 = x + Math.cos(a + rr(-.25, .25)) * l, y2 = y + Math.sin(a + rr(-.25, .25)) * l;
+      g.strokeStyle = R() < .6 ? '#e8d21a' : '#f0b01c'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke();
+      g.fillStyle = '#e8851a'; g.beginPath(); g.arc(x2, y2, rr(2, 3.6), 0, 7); g.fill(); }
+    const ring = Array.from({ length: 220 }, (_, i) => { const a = i / 220 * 6.2832; return [c + Math.cos(a) * Rd, c + Math.sin(a) * Rd]; });
+    halo(g, ring);
+    fuzz(g, ring, { k: 6, min: 4, max: 18, step: 2, cols: ['rgba(255,235,130,.7)', 'rgba(255,250,220,.55)', 'rgba(240,150,40,.6)'] });
+  });
+}
+
+// Daisy petal: long soft oval, creamy white with a golden base, the same misty hairy edge
+function makeDaisyPetal(){
+  const w = 120, h = 300, pad = 26, L = 248, Wm = 27, N = 70, ph = R() * 6, left = [], right = [];
+  for (let i = 0; i <= N; i++){ const t = i / N, hw = Wm * Math.pow(Math.sin(Math.PI * Math.pow(t, .7)), .7) * (1 + .05 * Math.sin(t * 12 + ph));
+    left.push([w / 2 - hw, h - pad - t * L]); right.push([w / 2 + hw, h - pad - t * L]); }
+  const pts = left.concat(right.reverse());
+  return mk(w, h, g => {
+    const gr = g.createLinearGradient(0, h - pad, 0, pad); gr.addColorStop(0, '#e3cf72'); gr.addColorStop(.18, '#f7f0d0'); gr.addColorStop(.6, '#fffdf4'); gr.addColorStop(1, '#fff');
+    traceP(g, pts); g.fillStyle = gr; g.fill(); g.save(); traceP(g, pts); g.clip(); g.lineCap = 'round';
+    for (let i = 0; i < 260; i++){ const y = h - pad - Math.pow(R(), 1.1) * L, x = w / 2 + rr(-1, 1) * Wm * .9, len = rr(10, 30);
+      g.strokeStyle = (R() < .5 ? 'rgba(200,190,150,' : 'rgba(255,255,255,') + rr(.15, .4) + ')'; g.lineWidth = rr(.6, 1.4);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (w / 2 - x) * .08, y - len); g.stroke(); }
+    for (let i = 0; i < 40; i++){ g.fillStyle = `rgba(170,130,40,${rr(.2, .5)})`; g.beginPath();
+      g.arc(w / 2 + rr(-1, 1) * Wm * .5, h - pad - Math.pow(R(), 2) * L * .5, rr(.5, 1.5), 0, 7); g.fill(); }
+    g.strokeStyle = 'rgba(160,140,90,.3)'; g.lineWidth = 1;
+    for (let k = -1; k <= 1; k++){ g.beginPath(); g.moveTo(w / 2, h - pad); g.quadraticCurveTo(w / 2 + k * 14, h / 2, w / 2 + k * 5, pad + 10); g.stroke(); }
+    const sh = g.createLinearGradient(0, h - pad, 0, h - pad - 70); sh.addColorStop(0, 'rgba(120,90,20,.4)'); sh.addColorStop(1, 'rgba(120,90,20,0)');
+    g.fillStyle = sh; g.fillRect(0, 0, w, h); g.restore();
+    halo(g, pts);
+    fuzz(g, pts, { k: 6, min: 4, max: 15, step: 2, cols: ['rgba(255,255,255,.9)', 'rgba(255,250,225,.7)', 'rgba(255,255,255,.5)'] });
+  });
+}
+// Daisy centre: golden dotted disc with thread stamens
+function makeDaisyDisc(){
+  return mk(200, 200, g => {
+    const c = 100, Rd = 58, gr = g.createRadialGradient(c, c, 0, c, c, Rd);
+    gr.addColorStop(0, '#f7cc1c'); gr.addColorStop(.6, '#e8a010'); gr.addColorStop(1, '#c97a10');
+    g.fillStyle = gr; g.beginPath(); g.arc(c, c, Rd, 0, 7); g.fill();
+    for (let i = 1; i < 260; i++){ const e = Math.sqrt(i / 260), rad = e * (Rd - 3), a = i * 2.39996, x = c + Math.cos(a) * rad, y = c + Math.sin(a) * rad, s = 1 + e * 1.6;
+      g.fillStyle = 'rgba(150,70,0,.6)'; g.beginPath(); g.arc(x, y, s, 0, 7); g.fill();
+      g.fillStyle = 'rgba(255,230,90,.7)'; g.beginPath(); g.arc(x - s * .3, y - s * .3, s * .5, 0, 7); g.fill(); }
+    g.lineCap = 'round';
+    for (let i = 0; i < 36; i++){ const a = i / 36 * 6.2832 + rr(-.1, .1), l = rr(6, 14), x = c + Math.cos(a) * (Rd - 6), y = c + Math.sin(a) * (Rd - 6), x2 = x + Math.cos(a) * l, y2 = y + Math.sin(a) * l;
+      g.strokeStyle = '#f0d020'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke();
+      g.fillStyle = '#e8851a'; g.beginPath(); g.arc(x2, y2, rr(1.4, 2.2), 0, 7); g.fill(); }
+    const ring = Array.from({ length: 120 }, (_, i) => { const a = i / 120 * 6.2832; return [c + Math.cos(a) * Rd, c + Math.sin(a) * Rd]; });
+    halo(g, ring); fuzz(g, ring, { k: 4, min: 3, max: 10, step: 2, cols: ['rgba(255,240,150,.7)', 'rgba(255,255,255,.55)'] });
+  });
+}
+const petals = [0, 1, 2, 3].map(makePetal), leafSpr = makeLeaf();
+
+/* ---------- scene ---------- */
+const BASE_Y = 540, greens = ['#274a12', '#3f6a1c', '#6d9a2b', '#9cb94a', '#1b3009', '#c9d18a'];
+const petalsD = [0, 1, 2].map(makeDaisyPetal), discsD = [0, 1, 2].map(makeDaisyDisc);
+const SUN = { sp: petals, hw: 100, by: 440, L: 408, r0: .3, lf: .74, cs: .34, dm: 2.4, sep: .42, sn: 14, gl: '255,140,20' };
+const DAI = { sp: petalsD, hw: 60, by: 274, L: 248, r0: .2, lf: .82, cs: .22, dm: 3.34, sep: .32, sn: 10, gl: '255,235,190' };
+// [x, y, radius, depth]  -- sunflowers cluster in the middle, daisies tuck in around them
+const sunSpec = [[-85, -290, 175, 1], [-179, -100, 180, 2], [171, 37, 200, 3], [21, 225, 180, 4]];
+const daiSpec = [[-375, -355, 66, 0], [105, -395, 58, 0], [275, -190, 50, 0], [395, -80, 64, 0], [-420, -135, 48, 0], [62, -160, 52, 2.5],
+  [-160, 40, 54, 4.5], [-255, 105, 58, 4.5], [-165, 190, 50, 4.5], [-245, 255, 60, 4.5], [-190, 350, 66, 4.5], [270, 250, 56, 4.5], [215, 295, 48, 4.5], [115, -95, 50, 3.5]];
+let fi = 0;
+const build = (x, y, rad, z, daisy) => {
+  const i = fi++, f = { x, y, R: rad, z, daisy, ph: rr(0, 6.3), sp: 0, P: daisy ? DAI : SUN, rot: rr(-.9, .9), ky: rr(.8, .95), bx: rr(-45, 45) };
+  f.cx = f.bx + (x - f.bx) * .3 + rr(-30, 30); f.cy = BASE_Y + (y - BASE_Y) * .55; f.s0 = .4 + i * .12;
+  f.t0 = daisy ? 6.5 + (i - 4) * .5 : 5 + i * 1.6; f.dur = daisy ? 3.5 : 6;
+  f.disc = daisy ? discsD[i % 3] : makeDisc();
+  const spec = daisy ? [{ n: 18, len: 1, off: 0, d0: 0 }, { n: 18, len: .9, off: .5, d0: .1 }] : [{ n: 23, len: 1, off: 0, d0: 0 }, { n: 23, len: .88, off: .5, d0: .1 }, { n: 16, len: .66, off: .25, d0: .2 }];
+  f.rings = spec.map(r => Array.from({ length: r.n }, (_, k) => ({ a: (k + r.off) / r.n * 6.2832 + rr(-.1, .1), lv: r.len * rr(.88, 1.1),
+    wv: daisy ? rr(1, 1.4) : rr(.9, 1.2), d: r.d0 + rr(0, .14), tw: rr(-1, 1), s: (R() * (daisy ? 3 : 4)) | 0 })));
+  const sw = daisy ? 2.5 : 7;
+  f.strands = Array.from({ length: daisy ? 4 : 12 }, () => ({ off: rr(-1, 1) * sw, w: daisy ? rr(1, 1.8) : rr(1, 2.6), col: greens[(R() * 6) | 0], a: rr(.5, .95) }));
+  f.hairs = Array.from({ length: daisy ? 50 : 200 }, () => ({ u: rr(.02, 1), off: rr(-1, 1) * sw, ang: rr(-1.2, 1.2), len: daisy ? rr(3, 7) : rr(5, 16) }));
+  f.leaves = daisy ? [{ u: rr(.4, .6), side: R() < .5 ? 1 : -1, L: rr(70, 100), sp: 1, g: rr(0, 1) }]
+    : [{ u: .35, side: 1, L: rr(150, 185), sp: 1, g: rr(0, 1) }, { u: .55, side: -1, L: rr(130, 165), sp: 1.1, g: rr(0, 1) }];
+  return f;
+};
+const flowers = sunSpec.map(a => build(a[0], a[1], a[2], a[3], false)).concat(daiSpec.map(a => build(a[0], a[1], a[2], a[3], true)));
+const order = flowers.slice().sort((a, b) => a.z - b.z);
+
+// grey horizontal "thread" streaks drifting behind the flowers
+const streaks = Array.from({ length: 800 }, () => ({ x: rr(-420, 250), y: rr(-260, 420), l: rr(60, 380), a: rr(.06, .32), w: rr(.5, 1.3), ph: rr(0, 6.3),
+  c: R() < .75 ? '#e4e4e4' : '#ffffff' }));
+
+/* ---------- state & interaction ---------- */
+let T = 0, paused = false, last = performance.now(), mx = 0, my = 0, tx = 0, ty = 0, amp = .2;
+addEventListener('pointermove', e => { tx = e.clientX / W * 2 - 1; ty = e.clientY / H * 2 - 1; });
+const pp = document.getElementById('pp');
+const setPause = v => { paused = v; pp.textContent = paused ? '▶ Resume' : '❚❚ Pause'; };
+pp.onclick = () => setPause(!paused);
+document.getElementById('rp').onclick = () => { T = 0; setPause(false); };
+addEventListener('keydown', e => { if (e.code === 'Space'){ e.preventDefault(); setPause(!paused); } });
+
+/* ---------- drawing ---------- */
+function ptn(f, u){
+  const x0 = f.bx, y0 = BASE_Y, x1 = f.cx + (f.hx - f.x) * .5, y1 = f.cy, x2 = f.hx, y2 = f.hy;
+  let tx_ = 2 * ((1 - u) * (x1 - x0) + u * (x2 - x1)), ty_ = 2 * ((1 - u) * (y1 - y0) + u * (y2 - y1)); const l = Math.hypot(tx_, ty_) || 1; tx_ /= l; ty_ /= l;
+  return { x: Q(x0, x1, x2, u), y: Q(y0, y1, y2, u), tx: tx_, ty: ty_, nx: ty_, ny: -tx_ };
+}
+function drawStreaks(){
+  const rv = seg(T, 1.5, 6); if (rv <= 0) return;
+  ctx.lineWidth = 1;
+  for (const s of streaks){ const x = s.x + Math.sin(T * .25 + s.ph) * 14 * amp;
+    ctx.globalAlpha = s.a * rv * (1 - Math.abs(s.y - 80) / 420); ctx.strokeStyle = s.c; ctx.lineWidth = s.w;
+    ctx.beginPath(); ctx.moveTo(x, s.y); ctx.lineTo(x + s.l * rv, s.y); ctx.stroke(); }
+  ctx.globalAlpha = 1;
+}
+function drawStem(f){
+  const sp = seg(T, f.s0, f.s0 + 3.6); f.sp = sp; if (sp <= 0) return;
+  ctx.lineCap = 'round';
+  for (const st of f.strands){
+    ctx.beginPath();
+    for (let i = 0; i <= 26; i++){ const u = i / 26 * sp, p = ptn(f, u), o = st.off * (1.1 - .35 * u);
+      i ? ctx.lineTo(p.x + p.nx * o, p.y + p.ny * o) : ctx.moveTo(p.x + p.nx * o, p.y + p.ny * o); }
+    ctx.globalAlpha = st.a; ctx.lineWidth = st.w; ctx.strokeStyle = st.col; ctx.stroke();
+  }
+  ctx.lineWidth = .8; ctx.strokeStyle = 'rgba(240,248,220,.8)'; ctx.globalAlpha = 1; ctx.beginPath();
+  for (const h of f.hairs){ if (h.u > sp) continue; const p = ptn(f, h.u), s = h.off > 0 ? 1 : -1, o = h.off * (1.1 - .35 * h.u),
+    bx = p.x + p.nx * o, by = p.y + p.ny * o;
+    ctx.moveTo(bx, by); ctx.lineTo(bx + (p.nx * s * Math.cos(h.ang) + p.tx * Math.sin(h.ang)) * h.len, by + (p.ny * s * Math.cos(h.ang) + p.ty * Math.sin(h.ang)) * h.len); }
+  ctx.stroke();
+}
+function drawLeaf(f, lf){
+  if (f.sp < lf.u) return;
+  const lp = seg(T, f.s0 + lf.u * 3.6 + .3, f.s0 + lf.u * 3.6 + 3.4); if (lp <= 0) return;
+  const p = ptn(f, lf.u), a = Math.atan2(p.ty, p.tx) + Math.PI / 2 + lf.side * (.35 + .8 * lp * lf.sp) + Math.sin(T * .9 + lf.g * 6) * .04 * amp, k = lf.L * lp / 340;
+  ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(a); ctx.globalAlpha = Math.min(1, lp * 2.5); ctx.scale(k * .9, k);
+  ctx.drawImage(leafSpr, -110, -360); ctx.restore(); ctx.globalAlpha = 1;
+}
+function drawHead(f){
+  const bud = seg(T, f.t0 - 1.3, f.t0), b = seg(T, f.t0, f.t0 + f.dur); if (bud <= 0) return;
+  const P = f.P, Rr = f.R, r0 = Rr * P.r0;
+  ctx.save(); ctx.translate(f.hx, f.hy); ctx.rotate(f.rot + Math.sin(T * .5 + f.ph) * .03 * amp + mx * .05);
+  ctx.scale(bud, bud * (f.ky + my * .03));
+  let g = ctx.createRadialGradient(0, 0, Rr * .2, 0, 0, Rr * 1.2); g.addColorStop(0, `rgba(${P.gl},.10)`); g.addColorStop(1, `rgba(${P.gl},0)`);
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = sm(b * 2); ctx.fillStyle = g; ctx.fillRect(-Rr * 1.3, -Rr * 1.3, Rr * 2.6, Rr * 2.6);
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  const sa = 1 - sm(b / .4);
+  if (sa > .01){ ctx.globalAlpha = sa; ctx.fillStyle = '#2d4a14'; ctx.beginPath(); ctx.arc(0, 0, Rr * P.r0 * .7, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
+  // petals unfold from the centre outwards, twisting open
+  for (const ring of f.rings) for (const p of ring){
+    const q = sm((b - p.d) / .5); if (q <= .01) continue;
+    const len = Rr * P.lf * p.lv * (.14 + .86 * q), k = len / P.L;
+    ctx.save(); ctx.rotate(p.a + (1 - q) * p.tw * .6 + Math.sin(T * 1.1 + p.a * 3 + f.ph) * .012 * amp); ctx.translate(0, -r0 * (.55 + .45 * q));
+    ctx.globalAlpha = Math.min(1, q * 4); ctx.scale(k * p.wv * (.5 + .5 * q), k); ctx.drawImage(P.sp[p.s], -P.hw, -P.by); ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+  // centre
+  const cs = Rr * P.cs, sz = cs * P.dm * (.7 + .3 * sm(b * 2)), da = sm(b * 3);
+  if (da > .01){ ctx.globalAlpha = da; ctx.drawImage(f.disc, -sz / 2, -sz / 2, sz, sz);
+    g = ctx.createRadialGradient(-cs * .4, -cs * .4, 0, -cs * .4, -cs * .4, cs * 1.1); g.addColorStop(0, 'rgba(255,170,60,.22)'); g.addColorStop(1, 'rgba(255,170,60,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, cs, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
+  // fuzzy green sepals wrapping the bud, then folding away
+  if (sa > .01){ ctx.globalAlpha = sa;
+    for (let i = 0; i < P.sn; i++){ const k = Rr * P.sep * (1 + .45 * (1 - sa)) / 340;
+      ctx.save(); ctx.rotate(i * 6.2832 / P.sn + .2); ctx.translate(0, -r0 * .2); ctx.scale(k * .55, k); ctx.drawImage(leafSpr, -110, -360); ctx.restore(); }
+    ctx.globalAlpha = 1; }
+  ctx.restore();
+}
+function frame(now){
+  const dt = Math.min(.05, (now - last) / 1000); last = now; if (!paused) T += dt;
+  mx += (tx - mx) * .05; my += (ty - my) * .05; amp = .2 + .8 * seg(T, 8, 15);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(S, S);
+  flowers.forEach(f => { f.hx = f.x + Math.sin(T * .7 + f.ph) * 7 * amp + mx * 18; f.hy = f.y + Math.cos(T * .6 + f.ph) * 3 * amp + my * 6; });
+  drawStreaks();
+  flowers.forEach(drawStem);
+  flowers.forEach(f => f.leaves.forEach(l => drawLeaf(f, l)));
+  order.forEach(drawHead);
+  ctx.restore();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
